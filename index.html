@@ -7,10 +7,20 @@
     <style>
         :root { 
             --bg: #0f172a; --surface: #1e293b; --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --border: #334155; 
-            --hl-col: #38bdf8; --hl-op: 0.2; 
+            --hl-col: #38bdf8; --hl-op: 0.2;
+            --tone-1: #4da6ff;
+            --tone-2: #34d399;
+            --tone-3: #ff9e42;
+            --tone-4: #f87171;
+            --tone-5: #b0b0b0;
         }
         [data-theme="light"] { 
-            --bg: #f9fafb; --surface: #ffffff; --text: #111827; --muted: #6b7280; --accent: #3b82f6; --border: #e5e7eb; 
+            --bg: #f9fafb; --surface: #ffffff; --text: #111827; --muted: #6b7280; --accent: #3b82f6; --border: #e5e7eb;
+            --tone-1: #0284c7;
+            --tone-2: #15803d;
+            --tone-3: #d97706;
+            --tone-4: #dc2626;
+            --tone-5: #64748b;
         }
         
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, system-ui, sans-serif; }
@@ -44,14 +54,14 @@
         .chunk-group { display: inline-flex; flex-direction: column; align-items: center; max-width: 100%; }
         .pinyin-box { font-size: 1.05rem; color: var(--muted); margin-bottom: 4px; min-height: 1.2em; text-align: center; display: flex; flex-wrap: wrap; justify-content: center; }
         .char-box { font-size: 2.3rem; font-weight: bold; line-height: 1.2; text-align: center; border-bottom: 2px solid transparent; display: flex; flex-wrap: wrap; justify-content: center; }
-        .hl-unit { display: inline-block; padding: 0 4px; margin: 2px; border-radius: 6px; background: transparent; transition: 0.2s; white-space: nowrap; }
+        .hl-unit { display: inline-block; padding: 0 4px; margin: 2px; border-radius: 6px; background: transparent; transition: background 0.2s; white-space: nowrap; }
+        .tone-token { display: inline; }
         
         /* Visibility Rules for Chunk Mode */
         .unrevealed, .unrevealed * { color: transparent !important; pointer-events: none; }
         .unrevealed { border-bottom-color: var(--border) !important; }
         .unrevealed .hl-unit { background: transparent !important; }
-        .revealed .pinyin-box { color: var(--muted); }
-        .revealed .char-box { color: var(--text); }
+        .revealed .pinyin-box, .revealed .char-box { color: inherit; }
         .hl-active .revealed .hl-unit { background-color: rgba(from var(--hl-col) r g b / var(--hl-op)); }
         .row-trans { margin-top: 40px; font-size: 1.1rem; color: var(--muted); font-style: italic; text-align: center; max-width: 95%; padding-bottom: 60px; }
 
@@ -66,7 +76,7 @@
             display: flex; 
             flex-direction: column; 
             align-items: center; 
-            justify-content: center; /* Centers perfectly in screen viewport */
+            justify-content: center;
             width: 100%; 
             height: 100%;
             padding: 0;
@@ -77,6 +87,7 @@
             text-align: center; 
             line-height: 1.4;
             display: flex; 
+            flex-wrap: wrap;
             align-items: center; 
             justify-content: center; 
             user-select: none;
@@ -213,6 +224,7 @@
         let currentMode = 'chunk'; 
         let currentStep = 0, totalSteps = 0, canReveal = false;
         let lineList = [];
+        let linePinyinList = [];
         let lineIndex = 0;
 
         const savedCol = localStorage.getItem('hl-col') || '#38bdf8';
@@ -229,6 +241,100 @@
         function setTheme(t) { document.body.setAttribute('data-theme', t); localStorage.setItem('chunk-theme', t); }
         function toggleTheme() { setTheme(document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
         setTheme(localStorage.getItem('chunk-theme') || 'dark');
+
+        // TONE COLORING HELPERS
+        function getToneColorVar(syllable) {
+            if (!syllable) return 'var(--tone-5)';
+            if (/[āēīōūǖ]/.test(syllable)) return 'var(--tone-1)'; // 1st tone: Blue
+            if (/[áéíóúǘ]/.test(syllable)) return 'var(--tone-2)'; // 2nd tone: Green
+            if (/[ǎěǐǒǔǚ]/.test(syllable)) return 'var(--tone-3)'; // 3rd tone: Orange
+            if (/[àèìòùǜ]/.test(syllable)) return 'var(--tone-4)'; // 4th tone: Red
+            return 'var(--tone-5)'; // Light / neutral tone: Silver
+        }
+
+        function splitPinyinSyllables(pyText) {
+            const cleaned = (pyText || '')
+                .replace(/[“”"'‘’.,!?;:()\[\]{}…—–\-+]/g, ' ')
+                .trim();
+            if (!cleaned) return [];
+
+            const rawChunks = cleaned.split(/\s+/);
+            const syllables = [];
+            const syllablePattern = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜaeiouüv])+(?:n(?:g)?|r)?/gi;
+
+            for (const chunk of rawChunks) {
+                const found = chunk.match(syllablePattern);
+                if (found && found.length > 0) {
+                    for (const s of found) syllables.push(s);
+                } else {
+                    syllables.push(chunk);
+                }
+            }
+            return syllables;
+        }
+
+        function colorizePinyinHTML(pyText) {
+            if (!pyText) return '';
+            const syllablePattern = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜaeiouüv])+(?:n(?:g)?|r)?/gi;
+            let result = '';
+            let lastIndex = 0;
+
+            for (const match of pyText.matchAll(syllablePattern)) {
+                const start = match.index;
+                const syl = match[0];
+                if (start > lastIndex) {
+                    result += `<span class="tone-token">${pyText.slice(lastIndex, start)}</span>`;
+                }
+                result += `<span class="tone-token" style="color: ${getToneColorVar(syl)};">${syl}</span>`;
+                lastIndex = start + syl.length;
+            }
+            if (lastIndex < pyText.length) {
+                result += `<span class="tone-token">${pyText.slice(lastIndex)}</span>`;
+            }
+            return result;
+        }
+
+        function colorizeCharsWithPinyin(charText, pyText) {
+            const syllables = splitPinyinSyllables(pyText);
+            let sylIdx = 0;
+            let html = '';
+
+            for (const ch of Array.from(charText)) {
+                if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
+                    const toneColor = sylIdx < syllables.length
+                        ? getToneColorVar(syllables[sylIdx])
+                        : 'var(--tone-5)';
+                    html += `<span class="tone-token" style="color: ${toneColor};">${ch}</span>`;
+                    sylIdx++;
+                } else {
+                    html += `<span class="tone-token">${ch}</span>`;
+                }
+            }
+            return html;
+        }
+
+        function buildToneColoredSegmentHTML(text, pySegment) {
+            const parts = text.split(' ');
+            const syllables = splitPinyinSyllables(pySegment);
+            let sylIdx = 0;
+
+            return parts.map(part => {
+                if (part.trim() === '') return '';
+                let inner = '';
+                for (const ch of Array.from(part)) {
+                    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
+                        const toneColor = sylIdx < syllables.length
+                            ? getToneColorVar(syllables[sylIdx])
+                            : 'var(--tone-5)';
+                        inner += `<span class="tone-token" style="color: ${toneColor};">${ch}</span>`;
+                        sylIdx++;
+                    } else {
+                        inner += `<span class="tone-token">${ch}</span>`;
+                    }
+                }
+                return `<span class="hl-unit">${inner}</span>`;
+            }).join(' ');
+        }
 
         function toggleHighlightMode() {
             if (currentMode !== 'chunk') return;
@@ -300,10 +406,6 @@
 
         function clearAll() { ['auto-input','in-target','in-pinyin','in-trans'].forEach(id => document.getElementById(id).value = ''); }
 
-        function wrapText(text) {
-            return text.split(' ').map(part => part.trim() === '' ? '' : `<span class="hl-unit">${part}</span>`).join(' ');
-        }
-
         function startMode(mode) {
             currentMode = mode;
             const tRaw = document.getElementById('in-target').value;
@@ -327,6 +429,13 @@
                 const tC = tRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
                 const pC = pRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
                 const trC = trRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
+
+                // Fallback if pinyin is entered as one continuous string without pipes
+                let fallbackSyllables = [];
+                if (pC.length <= 1 && tC.length > 1) {
+                    fallbackSyllables = splitPinyinSyllables(pRaw);
+                }
+                let fbIdx = 0;
                 
                 totalSteps = tC.length; currentStep = 0; canReveal = false;
                 const wrapper = document.getElementById('display-wrapper');
@@ -336,12 +445,19 @@
                 tC.forEach((text, i) => {
                     const group = document.createElement('div'); 
                     group.className = 'chunk-group unrevealed'; group.id = `g-${i}`;
+
+                    let segPy = pC[i] || '';
+                    if (!segPy && fallbackSyllables.length > 0) {
+                        const charCount = Array.from(text).filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)).length;
+                        segPy = fallbackSyllables.slice(fbIdx, fbIdx + charCount).join(' ');
+                        fbIdx += charCount;
+                    }
                     
                     const pBox = document.createElement('div'); pBox.className = 'pinyin-box'; 
-                    pBox.innerHTML = wrapText(pC[i] || '');
+                    pBox.innerHTML = colorizePinyinHTML(segPy);
 
                     const cBox = document.createElement('div'); cBox.className = 'char-box'; 
-                    cBox.innerHTML = wrapText(text);
+                    cBox.innerHTML = buildToneColoredSegmentHTML(text, segPy);
                     
                     group.appendChild(pBox); group.appendChild(cBox); wrapper.appendChild(group);
 
@@ -358,8 +474,19 @@
                 document.getElementById('hl-btn').style.opacity = "0.2";
 
                 lineList = tRaw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+                const pLines = pRaw.split(/[|｜\n]/).map(l => l.trim()).filter(l => l.length > 0);
+                const allSyllables = splitPinyinSyllables(pRaw);
+                let sylCursor = 0;
+
+                linePinyinList = lineList.map((line, idx) => {
+                    if (pLines.length === lineList.length) return pLines[idx];
+                    const charCount = Array.from(line).filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)).length;
+                    const slice = allSyllables.slice(sylCursor, sylCursor + charCount);
+                    sylCursor += charCount;
+                    return slice.join(' ');
+                });
                 
-                document.getElementById('word-ref-pinyin').innerText = pRaw.replace(/[|｜]/g, ' ');
+                document.getElementById('word-ref-pinyin').innerHTML = colorizePinyinHTML(pRaw.replace(/[|｜]/g, ' '));
                 document.getElementById('word-ref-trans').innerHTML = smartTableParser(trRaw);
                 
                 lineIndex = 0;
@@ -369,7 +496,10 @@
 
         function renderWordFlashcard() {
             if(lineList.length > 0) {
-                document.getElementById('word-flashcard').innerText = lineList[lineIndex];
+                document.getElementById('word-flashcard').innerHTML = colorizeCharsWithPinyin(
+                    lineList[lineIndex],
+                    linePinyinList[lineIndex] || ''
+                );
             }
         }
 

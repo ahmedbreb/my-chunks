@@ -149,11 +149,11 @@
         <div class="auto-box" style="margin-top:15px;">
             <textarea id="auto-input" rows="4" placeholder="Paste line 1: Chars&#10;Line 2: Pinyin&#10;Line 3: Translation" oninput="handleAutoPaste()"></textarea>
         </div>
-        <label>Characters (Separate lines for Sentence mode)</label>
+        <label>Characters (Separate lines for Word/Line mode)</label>
         <textarea id="in-target" rows="4">这份合同
 明确规定了
 双方的权利。</textarea>
-        <label>Pinyin (Optional - auto-fills known characters if left blank)</label>
+        <label>Pinyin (Optional - uses your pinyin or auto-detects known tones)</label>
         <input type="text" id="in-pinyin" value="zhè fèn hé tong | míngquè guīdìng le | shuāngfāng de quánlì .">
         <label>Translation / Reference Panel (Accepts tables with or without pipes)</label>
         <textarea id="in-trans" rows="6">Chinese Pinyin Translation in the given English sentence Notes
@@ -229,13 +229,27 @@
         let linePinyinList = [];
         let lineIndex = 0;
 
-        const CHAR_PINYIN_FALLBACK = {
-            '这': 'zhè', '份': 'fèn', '合': 'hé', '同': 'tong',
+        // Default tone-marked pinyin dictionary for common HSK/everyday characters
+        const CHAR_PINYIN_MAP = {
+            '这': 'zhè', '份': 'fèn', '合': 'hé', '同': 'tóng',
             '明': 'míng', '确': 'què', '规': 'guī', '定': 'dìng', '了': 'le',
             '双': 'shuāng', '方': 'fāng', '的': 'de', '权': 'quán', '利': 'lì',
             '我': 'wǒ', '们': 'men', '不': 'bù', '应': 'yīng', '该': 'gāi',
             '因': 'yīn', '为': 'wèi', '一': 'yī', '次': 'cì', '失': 'shī', '败': 'bài',
-            '就': 'jiù', '抛': 'pāo', '弃': 'qì', '希': 'xī', '望': 'wàng'
+            '就': 'jiù', '抛': 'pāo', '弃': 'qì', '希': 'xī', '望': 'wàng',
+            '别': 'bié', '人': 'rén', '给': 'gěi', '自': 'zì', '己': 'jǐ',
+            '倒': 'dào', '茶': 'chá', '酒': 'jiǔ', '的': 'de', '时': 'shí', '候': 'hòu',
+            '呢': 'ne', '中': 'zhōng', '国': 'guó', '习': 'xí', '惯': 'guàn',
+            '用': 'yòng', '手': 'shǒu', '掌': 'zhǎng', '侧': 'cè', '放': 'fàng',
+            '在': 'zài', '杯': 'bēi', '子': 'zi', '一': 'yī', '侧': 'cè',
+            '流': 'liú', '派': 'pài', '不': 'bù', '同': 'tóng', '的': 'de',
+            '三': 'sān', '位': 'wèi', '天': 'tiān', '才': 'cái', '剑': 'jiàn',
+            '士': 'shì', '相': 'xiāng', '遇': 'yù', '潜': 'qián', '入': 'rù',
+            '巨': 'jù', '大': 'dà', '迷': 'mí', '宫': 'gōng', '冒': 'mào',
+            '险': 'xiǎn', '活': 'huó', '剧': 'jù', '先': 'xiān', '说': 'shuō',
+            '下': 'xià', '面': 'miàn', '两': 'liǎng', '个': 'gè', '战': 'zhàn',
+            '斗': 'dòu', '小': 'xiǎo', '说': 'shuō', '上': 'shàng', '让': 'ràng',
+            '学': 'xué', '到': 'dào', '很': 'hěn', '多': 'duō'
         };
 
         const savedCol = localStorage.getItem('hl-col') || '#38bdf8';
@@ -253,14 +267,14 @@
         function toggleTheme() { setTheme(document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
         setTheme(localStorage.getItem('chunk-theme') || 'dark');
 
-        // TONE COLORING HELPERS
+        // TONE COLORING HELPERS (1st Blue, 2nd Green, 3rd Orange, 4th Red, Neutral Silver)
         function getToneColorVar(syllable) {
             if (!syllable) return 'var(--tone-5)';
-            if (/[āēīōūǖ]/.test(syllable)) return 'var(--tone-1)'; // 1st tone: Blue
-            if (/[áéíóúǘ]/.test(syllable)) return 'var(--tone-2)'; // 2nd tone: Green
-            if (/[ǎěǐǒǔǚ]/.test(syllable)) return 'var(--tone-3)'; // 3rd tone: Orange
-            if (/[àèìòùǜ]/.test(syllable)) return 'var(--tone-4)'; // 4th tone: Red
-            return 'var(--tone-5)'; // Light / neutral tone: Silver
+            if (/[āēīōūǖ]/.test(syllable)) return 'var(--tone-1)';
+            if (/[áéíóúǘ]/.test(syllable)) return 'var(--tone-2)';
+            if (/[ǎěǐǒǔǚ]/.test(syllable)) return 'var(--tone-3)';
+            if (/[àèìòùǜ]/.test(syllable)) return 'var(--tone-4)';
+            return 'var(--tone-5)';
         }
 
         function splitPinyinSyllables(pyText) {
@@ -287,26 +301,26 @@
         function resolveSyllablesForText(charText, pyText) {
             const explicit = splitPinyinSyllables(pyText);
             const chars = Array.from(charText);
-            const hanziIndices = [];
-            chars.forEach((ch, idx) => {
-                if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) hanziIndices.push(idx);
-            });
+            const hanziChars = chars.filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch));
 
-            if (explicit.length >= hanziIndices.length && hanziIndices.length > 0) {
+            // Use explicit syllables when they align with the character count
+            if (explicit.length === hanziChars.length && hanziChars.length > 0) {
                 return explicit;
             }
 
-            return hanziIndices.map((charIdx, i) => {
-                if (i < explicit.length) return explicit[i];
-                const ch = chars[charIdx];
-                return CHAR_PINYIN_FALLBACK[ch] || '';
+            return hanziChars.map((ch, i) => {
+                if (explicit.length > 0 && i < explicit.length) {
+                    const exp = explicit[i];
+                    if (/[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜ]/.test(exp)) return exp;
+                }
+                return CHAR_PINYIN_MAP[ch] || explicit[i] || '';
             });
         }
 
         function colorizePinyinHTML(pyText, charContext = '') {
             const source = (pyText && pyText.trim())
                 ? pyText
-                : Array.from(charContext).map(ch => CHAR_PINYIN_FALLBACK[ch] || '').filter(Boolean).join(' ');
+                : Array.from(charContext).map(ch => CHAR_PINYIN_MAP[ch] || '').filter(Boolean).join(' ');
             if (!source) return '';
 
             const syllablePattern = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜaeiouüv])+(?:n(?:g)?|r)?/gi;

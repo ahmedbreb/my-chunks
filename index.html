@@ -58,10 +58,11 @@
         .tone-token { display: inline; }
         
         /* Visibility Rules for Chunk Mode */
-        .unrevealed, .unrevealed * { color: transparent !important; pointer-events: none; }
-        .unrevealed { border-bottom-color: var(--border) !important; }
+        .unrevealed .tone-token,
+        .unrevealed .pinyin-box,
+        .unrevealed .char-box { color: transparent !important; pointer-events: none; }
+        .unrevealed { border-bottom-color: var(--border) !important; pointer-events: none; }
         .unrevealed .hl-unit { background: transparent !important; }
-        .revealed .pinyin-box, .revealed .char-box { color: inherit; }
         .hl-active .revealed .hl-unit { background-color: rgba(from var(--hl-col) r g b / var(--hl-op)); }
         .row-trans { margin-top: 40px; font-size: 1.1rem; color: var(--muted); font-style: italic; text-align: center; max-width: 95%; padding-bottom: 60px; }
 
@@ -149,10 +150,11 @@
             <textarea id="auto-input" rows="4" placeholder="Paste line 1: Chars&#10;Line 2: Pinyin&#10;Line 3: Translation" oninput="handleAutoPaste()"></textarea>
         </div>
         <label>Characters (Separate lines for Sentence mode)</label>
-        <textarea id="in-target" rows="4">我们 不应该
-因为 一次 失败
-就 "抛弃" 希望</textarea>
-        <label>Pinyin</label><input type="text" id="in-pinyin" value="wǒmen bù yīnggāi | yīnwèi yīcì shībài | jiù pāoqì xīwàng">
+        <textarea id="in-target" rows="4">这份合同
+明确规定了
+双方的权利。</textarea>
+        <label>Pinyin (Optional - auto-fills known characters if left blank)</label>
+        <input type="text" id="in-pinyin" value="zhè fèn hé tong | míngquè guīdìng le | shuāngfāng de quánlì .">
         <label>Translation / Reference Panel (Accepts tables with or without pipes)</label>
         <textarea id="in-trans" rows="6">Chinese Pinyin Translation in the given English sentence Notes
 先 xiān "Not" Partial match; combines with 不说 as a fixed chunk "not to mention."
@@ -227,6 +229,15 @@
         let linePinyinList = [];
         let lineIndex = 0;
 
+        const CHAR_PINYIN_FALLBACK = {
+            '这': 'zhè', '份': 'fèn', '合': 'hé', '同': 'tong',
+            '明': 'míng', '确': 'què', '规': 'guī', '定': 'dìng', '了': 'le',
+            '双': 'shuāng', '方': 'fāng', '的': 'de', '权': 'quán', '利': 'lì',
+            '我': 'wǒ', '们': 'men', '不': 'bù', '应': 'yīng', '该': 'gāi',
+            '因': 'yīn', '为': 'wèi', '一': 'yī', '次': 'cì', '失': 'shī', '败': 'bài',
+            '就': 'jiù', '抛': 'pāo', '弃': 'qì', '希': 'xī', '望': 'wàng'
+        };
+
         const savedCol = localStorage.getItem('hl-col') || '#38bdf8';
         const savedOp = localStorage.getItem('hl-op') || '0.2';
         document.documentElement.style.setProperty('--hl-col', savedCol);
@@ -273,50 +284,54 @@
             return syllables;
         }
 
-        function colorizePinyinHTML(pyText) {
-            if (!pyText) return '';
+        function resolveSyllablesForText(charText, pyText) {
+            const explicit = splitPinyinSyllables(pyText);
+            const chars = Array.from(charText);
+            const hanziIndices = [];
+            chars.forEach((ch, idx) => {
+                if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) hanziIndices.push(idx);
+            });
+
+            if (explicit.length >= hanziIndices.length && hanziIndices.length > 0) {
+                return explicit;
+            }
+
+            return hanziIndices.map((charIdx, i) => {
+                if (i < explicit.length) return explicit[i];
+                const ch = chars[charIdx];
+                return CHAR_PINYIN_FALLBACK[ch] || '';
+            });
+        }
+
+        function colorizePinyinHTML(pyText, charContext = '') {
+            const source = (pyText && pyText.trim())
+                ? pyText
+                : Array.from(charContext).map(ch => CHAR_PINYIN_FALLBACK[ch] || '').filter(Boolean).join(' ');
+            if (!source) return '';
+
             const syllablePattern = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜaeiouüv])+(?:n(?:g)?|r)?/gi;
             let result = '';
             let lastIndex = 0;
 
-            for (const match of pyText.matchAll(syllablePattern)) {
+            for (const match of source.matchAll(syllablePattern)) {
                 const start = match.index;
                 const syl = match[0];
                 if (start > lastIndex) {
-                    result += `<span class="tone-token">${pyText.slice(lastIndex, start)}</span>`;
+                    result += `<span class="tone-token">${source.slice(lastIndex, start)}</span>`;
                 }
                 result += `<span class="tone-token" style="color: ${getToneColorVar(syl)};">${syl}</span>`;
                 lastIndex = start + syl.length;
             }
-            if (lastIndex < pyText.length) {
-                result += `<span class="tone-token">${pyText.slice(lastIndex)}</span>`;
+            if (lastIndex < source.length) {
+                result += `<span class="tone-token">${source.slice(lastIndex)}</span>`;
             }
             return result;
         }
 
-        function colorizeCharsWithPinyin(charText, pyText) {
-            const syllables = splitPinyinSyllables(pyText);
-            let sylIdx = 0;
-            let html = '';
-
-            for (const ch of Array.from(charText)) {
-                if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
-                    const toneColor = sylIdx < syllables.length
-                        ? getToneColorVar(syllables[sylIdx])
-                        : 'var(--tone-5)';
-                    html += `<span class="tone-token" style="color: ${toneColor};">${ch}</span>`;
-                    sylIdx++;
-                } else {
-                    html += `<span class="tone-token">${ch}</span>`;
-                }
-            }
-            return html;
-        }
-
         function buildToneColoredSegmentHTML(text, pySegment) {
-            const parts = text.split(' ');
-            const syllables = splitPinyinSyllables(pySegment);
+            const syllables = resolveSyllablesForText(text, pySegment);
             let sylIdx = 0;
+            const parts = text.split(' ');
 
             return parts.map(part => {
                 if (part.trim() === '') return '';
@@ -334,6 +349,25 @@
                 }
                 return `<span class="hl-unit">${inner}</span>`;
             }).join(' ');
+        }
+
+        function colorizeCharsWithPinyin(charText, pyText) {
+            const syllables = resolveSyllablesForText(charText, pyText);
+            let sylIdx = 0;
+            let html = '';
+
+            for (const ch of Array.from(charText)) {
+                if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
+                    const toneColor = sylIdx < syllables.length
+                        ? getToneColorVar(syllables[sylIdx])
+                        : 'var(--tone-5)';
+                    html += `<span class="tone-token" style="color: ${toneColor};">${ch}</span>`;
+                    sylIdx++;
+                } else {
+                    html += `<span class="tone-token">${ch}</span>`;
+                }
+            }
+            return html;
         }
 
         function toggleHighlightMode() {
@@ -430,7 +464,6 @@
                 const pC = pRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
                 const trC = trRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
 
-                // Fallback if pinyin is entered as one continuous string without pipes
                 let fallbackSyllables = [];
                 if (pC.length <= 1 && tC.length > 1) {
                     fallbackSyllables = splitPinyinSyllables(pRaw);
@@ -454,7 +487,7 @@
                     }
                     
                     const pBox = document.createElement('div'); pBox.className = 'pinyin-box'; 
-                    pBox.innerHTML = colorizePinyinHTML(segPy);
+                    pBox.innerHTML = colorizePinyinHTML(segPy, text);
 
                     const cBox = document.createElement('div'); cBox.className = 'char-box'; 
                     cBox.innerHTML = buildToneColoredSegmentHTML(text, segPy);
@@ -486,7 +519,7 @@
                     return slice.join(' ');
                 });
                 
-                document.getElementById('word-ref-pinyin').innerHTML = colorizePinyinHTML(pRaw.replace(/[|｜]/g, ' '));
+                document.getElementById('word-ref-pinyin').innerHTML = colorizePinyinHTML(pRaw.replace(/[|｜]/g, ' '), tRaw);
                 document.getElementById('word-ref-trans').innerHTML = smartTableParser(trRaw);
                 
                 lineIndex = 0;

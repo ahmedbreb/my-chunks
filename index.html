@@ -140,6 +140,7 @@
         .pinyin-hidden .pinyin-box { visibility: hidden !important; }
         .ink-mode #display-wrapper, .ink-mode #display-trans, .ink-mode #word-flashcard { visibility: hidden !important; }
     </style>
+    <script src="https://cdn.jsdelivr.net/npm/pinyin-pro@3/dist/index.js"></script>
 </head>
 <body data-theme="dark">
 
@@ -147,14 +148,14 @@
     <div id="setup" class="setup-area">
         <h2 style="text-align:center;">Chunk Trainer Pro</h2>
         <div class="auto-box" style="margin-top:15px;">
-            <textarea id="auto-input" rows="4" placeholder="Paste line 1: Chars&#10;Line 2: Pinyin&#10;Line 3: Translation" oninput="handleAutoPaste()"></textarea>
+            <textarea id="auto-input" rows="4" placeholder="Paste line 1: Chars&#10;Line 2: Pinyin (optional)&#10;Line 3: Translation (optional)" oninput="handleAutoPaste()"></textarea>
         </div>
         <label>Characters (Separate lines for Word/Line mode)</label>
         <textarea id="in-target" rows="4">这份合同
 明确规定了
 双方的权利。</textarea>
-        <label>Pinyin (Optional - uses your pinyin or auto-detects known tones)</label>
-        <input type="text" id="in-pinyin" value="zhè fèn hé tong | míngquè guīdìng le | shuāngfāng de quánlì .">
+        <label>Pinyin (Optional - leave blank to auto-generate tones)</label>
+        <input type="text" id="in-pinyin" value="">
         <label>Translation / Reference Panel (Accepts tables with or without pipes)</label>
         <textarea id="in-trans" rows="6">Chinese Pinyin Translation in the given English sentence Notes
 先 xiān "Not" Partial match; combines with 不说 as a fixed chunk "not to mention."
@@ -229,27 +230,14 @@
         let linePinyinList = [];
         let lineIndex = 0;
 
-        // Default tone-marked pinyin dictionary for common HSK/everyday characters
-        const CHAR_PINYIN_MAP = {
+        // Offline fallback dictionary for common characters if CDN is unavailable
+        const CHAR_PINYIN_FALLBACK = {
             '这': 'zhè', '份': 'fèn', '合': 'hé', '同': 'tóng',
             '明': 'míng', '确': 'què', '规': 'guī', '定': 'dìng', '了': 'le',
             '双': 'shuāng', '方': 'fāng', '的': 'de', '权': 'quán', '利': 'lì',
             '我': 'wǒ', '们': 'men', '不': 'bù', '应': 'yīng', '该': 'gāi',
             '因': 'yīn', '为': 'wèi', '一': 'yī', '次': 'cì', '失': 'shī', '败': 'bài',
-            '就': 'jiù', '抛': 'pāo', '弃': 'qì', '希': 'xī', '望': 'wàng',
-            '别': 'bié', '人': 'rén', '给': 'gěi', '自': 'zì', '己': 'jǐ',
-            '倒': 'dào', '茶': 'chá', '酒': 'jiǔ', '的': 'de', '时': 'shí', '候': 'hòu',
-            '呢': 'ne', '中': 'zhōng', '国': 'guó', '习': 'xí', '惯': 'guàn',
-            '用': 'yòng', '手': 'shǒu', '掌': 'zhǎng', '侧': 'cè', '放': 'fàng',
-            '在': 'zài', '杯': 'bēi', '子': 'zi', '一': 'yī', '侧': 'cè',
-            '流': 'liú', '派': 'pài', '不': 'bù', '同': 'tóng', '的': 'de',
-            '三': 'sān', '位': 'wèi', '天': 'tiān', '才': 'cái', '剑': 'jiàn',
-            '士': 'shì', '相': 'xiāng', '遇': 'yù', '潜': 'qián', '入': 'rù',
-            '巨': 'jù', '大': 'dà', '迷': 'mí', '宫': 'gōng', '冒': 'mào',
-            '险': 'xiǎn', '活': 'huó', '剧': 'jù', '先': 'xiān', '说': 'shuō',
-            '下': 'xià', '面': 'miàn', '两': 'liǎng', '个': 'gè', '战': 'zhàn',
-            '斗': 'dòu', '小': 'xiǎo', '说': 'shuō', '上': 'shàng', '让': 'ràng',
-            '学': 'xué', '到': 'dào', '很': 'hěn', '多': 'duō'
+            '就': 'jiù', '抛': 'pāo', '弃': 'qì', '希': 'xī', '望': 'wàng'
         };
 
         const savedCol = localStorage.getItem('hl-col') || '#38bdf8';
@@ -277,6 +265,32 @@
             return 'var(--tone-5)';
         }
 
+        function autoPinyinArray(charText) {
+            const chars = Array.from(charText);
+            if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
+                return chars.map(ch => {
+                    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
+                        return window.pinyinPro.pinyin(ch, { toneType: 'symbol', type: 'string' }) || CHAR_PINYIN_FALLBACK[ch] || '';
+                    }
+                    return '';
+                }).filter(Boolean);
+            }
+            return chars.map(ch => CHAR_PINYIN_FALLBACK[ch] || '').filter(Boolean);
+        }
+
+        function getAutoPinyinString(charText) {
+            const chars = Array.from(charText);
+            if (window.pinyinPro && typeof window.pinyinPro.pinyin === 'function') {
+                return chars.map(ch => {
+                    if (/[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)) {
+                        return window.pinyinPro.pinyin(ch, { toneType: 'symbol', type: 'string' }) || CHAR_PINYIN_FALLBACK[ch] || '';
+                    }
+                    return /\s/.test(ch) ? ' ' : '';
+                }).join('').replace(/\s+/g, ' ').trim();
+            }
+            return chars.map(ch => CHAR_PINYIN_FALLBACK[ch] || '').filter(Boolean).join(' ');
+        }
+
         function splitPinyinSyllables(pyText) {
             const cleaned = (pyText || '')
                 .replace(/[“”"'‘’.,!?;:()\[\]{}…—–\-+]/g, ' ')
@@ -300,27 +314,27 @@
 
         function resolveSyllablesForText(charText, pyText) {
             const explicit = splitPinyinSyllables(pyText);
+            const generated = autoPinyinArray(charText);
             const chars = Array.from(charText);
             const hanziChars = chars.filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch));
 
-            // Use explicit syllables when they align with the character count
             if (explicit.length === hanziChars.length && hanziChars.length > 0) {
                 return explicit;
             }
 
-            return hanziChars.map((ch, i) => {
+            return hanziChars.map((_, i) => {
                 if (explicit.length > 0 && i < explicit.length) {
                     const exp = explicit[i];
                     if (/[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜ]/.test(exp)) return exp;
                 }
-                return CHAR_PINYIN_MAP[ch] || explicit[i] || '';
+                return generated[i] || explicit[i] || '';
             });
         }
 
         function colorizePinyinHTML(pyText, charContext = '') {
             const source = (pyText && pyText.trim())
                 ? pyText
-                : Array.from(charContext).map(ch => CHAR_PINYIN_MAP[ch] || '').filter(Boolean).join(' ');
+                : getAutoPinyinString(charContext);
             if (!source) return '';
 
             const syllablePattern = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜaeiouüv])+(?:n(?:g)?|r)?/gi;
@@ -477,12 +491,6 @@
                 const tC = tRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
                 const pC = pRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
                 const trC = trRaw.split(splitRegex).map(s => s.trim()).filter(s => s.length > 0);
-
-                let fallbackSyllables = [];
-                if (pC.length <= 1 && tC.length > 1) {
-                    fallbackSyllables = splitPinyinSyllables(pRaw);
-                }
-                let fbIdx = 0;
                 
                 totalSteps = tC.length; currentStep = 0; canReveal = false;
                 const wrapper = document.getElementById('display-wrapper');
@@ -493,12 +501,7 @@
                     const group = document.createElement('div'); 
                     group.className = 'chunk-group unrevealed'; group.id = `g-${i}`;
 
-                    let segPy = pC[i] || '';
-                    if (!segPy && fallbackSyllables.length > 0) {
-                        const charCount = Array.from(text).filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)).length;
-                        segPy = fallbackSyllables.slice(fbIdx, fbIdx + charCount).join(' ');
-                        fbIdx += charCount;
-                    }
+                    const segPy = pC[i] || '';
                     
                     const pBox = document.createElement('div'); pBox.className = 'pinyin-box'; 
                     pBox.innerHTML = colorizePinyinHTML(segPy, text);
@@ -522,15 +525,10 @@
 
                 lineList = tRaw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
                 const pLines = pRaw.split(/[|｜\n]/).map(l => l.trim()).filter(l => l.length > 0);
-                const allSyllables = splitPinyinSyllables(pRaw);
-                let sylCursor = 0;
 
                 linePinyinList = lineList.map((line, idx) => {
-                    if (pLines.length === lineList.length) return pLines[idx];
-                    const charCount = Array.from(line).filter(ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch)).length;
-                    const slice = allSyllables.slice(sylCursor, sylCursor + charCount);
-                    sylCursor += charCount;
-                    return slice.join(' ');
+                    if (pLines.length === lineList.length && pLines[idx]) return pLines[idx];
+                    return '';
                 });
                 
                 document.getElementById('word-ref-pinyin').innerHTML = colorizePinyinHTML(pRaw.replace(/[|｜]/g, ' '), tRaw);
